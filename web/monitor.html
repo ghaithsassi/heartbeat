@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AD8232 heartbeat monitor</title>
+<style>
+  body { font-family: monospace; background: #111; color: #eee; margin: 12px; }
+  #status { margin-bottom: 8px; }
+  #bpm { font-size: 42px; color: #7fff7f; }
+  #lead { font-size: 16px; color: #888; }
+  #lead.off { color: #f55; font-weight: bold; }
+  canvas { background: #000; border: 1px solid #333; }
+  button { font-size: 16px; padding: 8px 16px; margin-right: 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+<strong>AD8232 heartbeat (Web Serial — Chrome/Edge required)</strong><br>
+<button id="btn">Connect (115200)</button>
+<span id="status">disconnected</span> &nbsp;
+<span id="bpm">--</span> BPM &nbsp; <span id="lead">leads: OK</span><br><br>
+<canvas id="cv" width="1200" height="300"></canvas>
+
+<script>
+const R = 256;                 // samples/second from firmware
+const WINDOW = 10 * R;         // 10 s scrolling window
+const buf = new Float32Array(WINDOW);
+let idx = 0, connected = false;
+const ctx = document.getElementById('cv').getContext('2d');
+const cv = document.getElementById('cv');
+const $ = id => document.getElementById(id);
+
+let bpm = 0, lastBeat = 0, leadOff = false;
+
+function onLine(line) {
+  const p = line.split(',');
+  if (p[0] === 'S') buf[idx++ % WINDOW] = +p[1];
+  else if (p[0] === 'B') { bpm = +p[1]; lastBeat = performance.now(); }
+  else if (p[0] === 'L') { leadOff = p[1] === '1'; }
+}
+
+async function connect() {
+  if (!('serial' in navigator)) { alert('Web Serial unavailable — use Chrome/Edge on desktop'); return; }
+  const port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 115200 });
+  connected = true;
+  $('btn').disabled = true;
+  $('status').textContent = 'connected';
+  const reader = port.readable.getReader();
+  const dec = new TextDecoder();
+  let partial = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    partial += dec.decode(value, { stream: true });
+    let i;
+    while ((i = partial.indexOf('\n')) >= 0) {
+      const line = partial.slice(0, i);
+      partial = partial.slice(i + 1);
+      if (line[0] === 'S' || line[0] === 'B' || line[0] === 'L') onLine(line.trim());
+    }
+  }
+}
+$('btn').onclick = connect;
+
+function draw() {
+  const W = cv.width, H = cv.height;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#222';
+  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+  ctx.strokeStyle = '#ff4444';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  const amp = H / 800;                  // ±400 mV full range
+  let started = false;
+  for (let i = 0; i < WINDOW; i++) {
+    const v = buf[idx - WINDOW + i];
+    const x = (i / WINDOW) * W;
+    const y = H / 2 - v * amp;
+    if (!started) { ctx.moveTo(x, y); started = true; }
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  $('bpm').textContent = bpm || '--';
+  const el = $('lead');
+  el.textContent = leadOff ? 'LEADS OFF!' : 'leads: OK';
+  el.className = leadOff ? 'off' : '';
+  requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>

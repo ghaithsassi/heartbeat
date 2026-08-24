@@ -1,0 +1,11 @@
+[package]
+name = "heartbeat"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+esp-hal = { version = "1.0.0", features = ["esp32"] }
+esp32 = "1.0.0"
+
+[profile.release]
+debug = 2

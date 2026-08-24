@@ -1,0 +1,4 @@
+[target.esp32]
+rustflags = [
+  "-C", "target-feature=+crt-static",
+]
